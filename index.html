@@ -695,8 +695,8 @@
 
       </div>
 
-      <!-- Floating Map Legend (Collapsible on Mobile) -->
-      <div id="map-legend" class="absolute bottom-16 sm:bottom-6 left-3 sm:left-4 z-20 bg-white/95 backdrop-blur-sm p-2.5 sm:p-3 rounded-xl shadow-lg border border-slate-200 text-xs max-w-[240px] sm:max-w-xs pointer-events-auto transition-all">
+      <!-- Floating Map Legend (Hidden per user preference) -->
+      <div id="map-legend" class="hidden absolute bottom-16 sm:bottom-6 left-3 sm:left-4 z-20 bg-white/95 backdrop-blur-sm p-2.5 sm:p-3 rounded-xl shadow-lg border border-slate-200 text-xs max-w-[240px] sm:max-w-xs pointer-events-auto transition-all">
         <div onclick="toggleMobileLegend()" class="font-bold text-slate-800 text-[11px] flex items-center justify-between cursor-pointer select-none">
           <div class="flex items-center gap-1.5">
             <i class="fa-solid fa-layer-group text-slate-400"></i>
@@ -5554,15 +5554,11 @@
         saveFlaggedEvents();
         updateOpenMarkerPopup(eventId);
 
-        const auditFilterEl = document.getElementById('filter-audit');
-        if (auditFilterEl && auditFilterEl.value !== 'all') {
-          applyFilters();
-        } else {
-          updateHeaderAndSidebarStats();
-          if (AppState.currentView === 'table') {
-            renderTablePage(AppState.tablePage);
-            renderLiteratureTable();
-          }
+        // Keep current map view, zoom, and open popup intact (do not call applyFilters() here)
+        updateHeaderAndSidebarStats();
+        if (AppState.currentView === 'table') {
+          renderTablePage(AppState.tablePage);
+          renderLiteratureTable();
         }
 
         const auditModal = document.getElementById('modal-audit');
@@ -5773,18 +5769,13 @@
       saveFlaggedEvents();
       closeFlagConfirmModal();
 
-      // Update map marker icon and popup in-place
+      // Update map marker icon and popup in-place (keep current map view, zoom, and open popup intact)
       updateOpenMarkerPopup(eventId);
 
-      const auditFilterEl = document.getElementById('filter-audit');
-      if (auditFilterEl && auditFilterEl.value !== 'all') {
-        applyFilters();
-      } else {
-        updateHeaderAndSidebarStats();
-        if (AppState.currentView === 'table') {
-          renderTablePage(AppState.tablePage);
-          renderLiteratureTable();
-        }
+      updateHeaderAndSidebarStats();
+      if (AppState.currentView === 'table') {
+        renderTablePage(AppState.tablePage);
+        renderLiteratureTable();
       }
 
       // If audit modal is open, re-render
@@ -5801,15 +5792,11 @@
         delete AppState.flaggedEvents[eventId];
         saveFlaggedEvents();
         updateOpenMarkerPopup(eventId);
-        const auditFilterEl = document.getElementById('filter-audit');
-        if (auditFilterEl && auditFilterEl.value !== 'all') {
-          applyFilters();
-        } else {
-          updateHeaderAndSidebarStats();
-          if (AppState.currentView === 'table') {
-            renderTablePage(AppState.tablePage);
-            renderLiteratureTable();
-          }
+        // Keep current map view, zoom, and open popup intact
+        updateHeaderAndSidebarStats();
+        if (AppState.currentView === 'table') {
+          renderTablePage(AppState.tablePage);
+          renderLiteratureTable();
         }
         renderAuditModalContent();
         showToast(AppState.lang === 'en' ? `Flag removed from #${eventId}.` : `Tanda pada #${eventId} telah dibatalkan.`);
@@ -5821,6 +5808,24 @@
     }
 
     function updateOpenMarkerPopup(eventId) {
+      const updatePopupPreservingScroll = (marker, newHtml) => {
+        const wasOpen = !!(marker.isPopupOpen && marker.isPopupOpen());
+        const popup = marker.getPopup ? marker.getPopup() : null;
+        let prevScrollTop = 0;
+        if (wasOpen && popup && popup.getElement) {
+          const el = popup.getElement();
+          const scroller = el ? el.querySelector('.overflow-y-auto') : null;
+          if (scroller) prevScrollTop = scroller.scrollTop;
+        }
+        marker.setPopupContent(newHtml);
+        if (wasOpen && popup) {
+          if (popup.update) popup.update();
+          const el = popup.getElement ? popup.getElement() : null;
+          const scroller = el ? el.querySelector('.overflow-y-auto') : null;
+          if (scroller) scroller.scrollTop = prevScrollTop;
+        }
+      };
+
       const marker = AppState.markersById ? AppState.markersById[eventId] : null;
       const ev = (AppState.allEvents || []).find(e => String(e.id) === String(eventId));
       if (ev && marker) {
@@ -5834,14 +5839,7 @@
         marker.setIcon(markerIcon);
 
         const newHtml = buildPopupContent(ev);
-        marker.setPopupContent(newHtml);
-        if (marker.isPopupOpen && marker.isPopupOpen()) {
-          const popup = marker.getPopup();
-          if (popup) {
-            popup.setContent(newHtml);
-            if (popup.update) popup.update();
-          }
-        }
+        updatePopupPreservingScroll(marker, newHtml);
       }
 
       // Also update any matching literature marker(s) & table/modal
@@ -5853,14 +5851,7 @@
           const litMarker = AppState.litMarkersByUid ? AppState.litMarkersByUid[item.uid] : null;
           if (litMarker) {
             const newLitHtml = buildLiteraturePopupContent(item);
-            litMarker.setPopupContent(newLitHtml);
-            if (litMarker.isPopupOpen && litMarker.isPopupOpen()) {
-              const popup = litMarker.getPopup();
-              if (popup) {
-                popup.setContent(newLitHtml);
-                if (popup.update) popup.update();
-              }
-            }
+            updatePopupPreservingScroll(litMarker, newLitHtml);
           }
           const litModal = document.getElementById('modal-lit-detail');
           if (litModal && !litModal.classList.contains('hidden') && AppState.openLitDetailUid === item.uid) {
