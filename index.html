@@ -456,7 +456,7 @@
               <input type="hidden" id="filter-year" value="all">
 
               <!-- Excel Filter Dialog / Popup Menu -->
-              <div id="year-excel-dialog" class="hidden absolute left-0 top-full mt-1 w-64 bg-white border border-slate-300 rounded-md shadow-2xl z-50 text-xs py-2 flex flex-col font-sans border-t-2 border-t-cyan-600">
+              <div id="year-excel-dialog" onclick="event.stopPropagation()" class="hidden fixed w-64 bg-white border border-slate-300 rounded-lg shadow-2xl z-[90] text-xs py-2 flex flex-col font-sans border-t-2 border-t-cyan-600">
                 <!-- Search Box (Excel style) -->
                 <div class="px-2.5 pb-2">
                   <div class="relative">
@@ -466,15 +466,25 @@
                   </div>
                 </div>
 
+                <!-- Quick Presets Row (Dedicated row so clicking 2015-2025 NEVER triggers Select All) -->
+                <div class="px-2.5 pb-2 flex items-center gap-1.5 border-b border-slate-100">
+                  <button type="button" id="btn-preset-2015-2025" onclick="event.stopPropagation(); selectYearsPreset('2015-2025')" class="flex-1 text-[10px] px-2 py-1 bg-cyan-50 text-cyan-800 border border-cyan-300 rounded hover:bg-cyan-100 font-bold whitespace-nowrap transition cursor-pointer" title="Select only 2015–2025 (exclude 2026)">
+                    2015–2025
+                  </button>
+                  <button type="button" onclick="event.stopPropagation(); toggleExcelSelectAll(true)" class="text-[10px] px-2 py-1 bg-slate-50 text-slate-700 border border-slate-200 rounded hover:bg-slate-100 font-semibold whitespace-nowrap transition cursor-pointer" title="Select all years (2015–2026)">
+                    All
+                  </button>
+                  <button type="button" onclick="event.stopPropagation(); toggleExcelSelectAll(false)" class="text-[10px] px-2 py-1 bg-slate-50 text-slate-600 border border-slate-200 rounded hover:bg-red-50 hover:text-red-700 hover:border-red-200 font-semibold whitespace-nowrap transition cursor-pointer" title="Clear all selected years">
+                    Clear
+                  </button>
+                </div>
+
                 <!-- Select All Row (Excel style) -->
-                <div class="px-2.5 py-1.5 hover:bg-slate-50 flex items-center justify-between border-y border-slate-100 cursor-pointer select-none">
+                <div class="px-2.5 py-1.5 hover:bg-slate-50 flex items-center border-b border-slate-100 select-none">
                   <label class="flex items-center gap-2 cursor-pointer w-full text-[11px] font-medium text-slate-700">
                     <input type="checkbox" id="excel-select-all-cb" onchange="toggleExcelSelectAll(this.checked)" class="rounded border-slate-300 text-cyan-600 focus:ring-cyan-500 h-3.5 w-3.5 cursor-pointer">
                     <span id="excel-select-all-label" class="font-semibold text-slate-800">(Select All / Pilih Semua)</span>
                   </label>
-                  <button type="button" onclick="selectYearsPreset('2015-2025')" class="text-[9px] px-1.5 py-0.5 bg-cyan-50 text-cyan-700 border border-cyan-200 rounded hover:bg-cyan-100 font-bold whitespace-nowrap" title="Pilih rentang 2015-2025">
-                    2015–2025
-                  </button>
                 </div>
 
                 <!-- Scrollable Checkbox List of Years (Excel style) -->
@@ -486,7 +496,7 @@
                 <div class="px-2.5 pt-2 mt-1 border-t border-slate-100 flex items-center justify-between bg-slate-50/70">
                   <span id="year-status-text" class="text-[10px] text-slate-500 font-mono">12 dipilih</span>
                   <div class="flex items-center gap-1.5">
-                    <button type="button" onclick="closeExcelYearDropdown()" class="px-3 py-1 bg-cyan-600 hover:bg-cyan-700 text-white rounded text-[10px] font-semibold transition shadow-xs">
+                    <button type="button" onclick="event.stopPropagation(); closeExcelYearDropdown()" class="px-3 py-1 bg-cyan-600 hover:bg-cyan-700 text-white rounded text-[10px] font-semibold transition shadow-xs cursor-pointer">
                       OK
                     </button>
                   </div>
@@ -2152,12 +2162,33 @@
     }
 
     // Toggle Excel-style Year Dropdown
+    function positionExcelYearDialog() {
+      const dialog = document.getElementById('year-excel-dialog');
+      const btn = document.getElementById('year-dropdown-btn');
+      if (!dialog || !btn) return;
+      const rect = btn.getBoundingClientRect();
+      // Account for #sidebar's CSS transform containing block for position:fixed
+      const sidebar = document.getElementById('sidebar');
+      const sRect = sidebar ? sidebar.getBoundingClientRect() : { left: 0, top: 0 };
+      const dialogWidth = 256;
+      const estHeight = 365;
+      const vpLeft = Math.max(8, Math.min(rect.left, window.innerWidth - dialogWidth - 8));
+      let vpTop = rect.bottom + 4;
+      if (vpTop + estHeight > window.innerHeight - 8) {
+        vpTop = Math.max(8, window.innerHeight - estHeight - 8);
+      }
+      dialog.style.left = `${vpLeft - sRect.left}px`;
+      dialog.style.top = `${vpTop - sRect.top}px`;
+    }
+
     function toggleExcelYearDropdown(e) {
       if (e) e.stopPropagation();
       const dialog = document.getElementById('year-excel-dialog');
       if (!dialog) return;
       dialog.classList.toggle('hidden');
       if (!dialog.classList.contains('hidden')) {
+        positionExcelYearDialog();
+        renderExcelYearList();
         const searchInput = document.getElementById('year-excel-search');
         if (searchInput) {
           searchInput.value = '';
@@ -2198,18 +2229,37 @@
       if (!listEl) return;
       listEl.innerHTML = '';
 
-      // Count events per year based on active data source mode & hazard filter
+      // Count events per year based on active data source mode, hazard filter, and Audit/QC filter
       const counts = {};
       const mode = AppState.dataSourceMode || 'news';
       const hazardVal = document.getElementById('filter-hazard') ? document.getElementById('filter-hazard').value : 'rob';
+      const auditFilterEl = document.getElementById('filter-audit');
+      const auditVal = auditFilterEl ? auditFilterEl.value : 'all';
+
       let baseEvents = AppState.allEvents || [];
       if (hazardVal === 'rob') baseEvents = baseEvents.filter(e => (!e.hazard || e.hazard === 'rob'));
       else if (hazardVal === 'tide_wave') baseEvents = baseEvents.filter(e => e.hazard === 'tide_wave');
       else if (hazardVal === 'high_wave') baseEvents = baseEvents.filter(e => e.hazard === 'high_wave');
 
-      const sourceItems = (mode === 'paper')
+      let sourceItems = (mode === 'paper')
         ? (AppState.allLiterature || [])
         : (mode === 'both' ? [...baseEvents, ...(AppState.allLiterature || [])] : baseEvents);
+
+      if (auditVal !== 'all') {
+        sourceItems = sourceItems.filter(item => {
+          const curEntry = (AppState.flaggedEvents && (AppState.flaggedEvents[item.id] || AppState.flaggedEvents[item.uid]))
+            ? (AppState.flaggedEvents[item.id] || AppState.flaggedEvents[item.uid])
+            : null;
+          const isCurated = !!curEntry;
+          const isNotRob = isCurated && (curEntry.verified_tier === 'not_rob' || curEntry.audit_status === 'INACCURATE');
+          const isVerifiedRob = isCurated && !isNotRob;
+          if (auditVal === 'flagged' && !isNotRob) return false;
+          if (auditVal === 'verified' && !isVerifiedRob) return false;
+          if (auditVal === 'unverified' && isCurated) return false;
+          if (auditVal === 'unflagged' && isNotRob) return false;
+          return true;
+        });
+      }
 
       sourceItems.forEach(e => {
         const y = String(e.date_start || '').substring(0, 4);
@@ -2313,6 +2363,13 @@
       // Check if 2015-2025 is selected
       const is2015_2025 = count === 11 && !AppState.selectedYears.has('2026') &&
         (AppState.availableYears || []).filter(y => parseInt(y, 10) >= 2015 && parseInt(y, 10) <= 2025).every(y => AppState.selectedYears.has(y));
+
+      const btnPreset2015 = document.getElementById('btn-preset-2015-2025');
+      if (btnPreset2015) {
+        btnPreset2015.className = is2015_2025
+          ? 'flex-1 text-[10px] px-2 py-1 bg-cyan-600 text-white border border-cyan-700 rounded font-bold whitespace-nowrap shadow-xs transition cursor-pointer'
+          : 'flex-1 text-[10px] px-2 py-1 bg-cyan-50 text-cyan-800 border border-cyan-300 rounded hover:bg-cyan-100 font-bold whitespace-nowrap transition cursor-pointer';
+      }
 
       let summaryText = '';
       if (count === total) {
@@ -2685,11 +2742,9 @@
           if (AppState.selectedYears.size === 0) {
             return false;
           }
-          if (AppState.selectedYears.size < (AppState.availableYears || []).length) {
-            const yr = e.date_start.substring(0, 4);
-            if (!AppState.selectedYears.has(yr)) {
-              return false;
-            }
+          const yr = String(e.date_start || '').substring(0, 4);
+          if (!AppState.selectedYears.has(yr)) {
+            return false;
           }
         }
 
