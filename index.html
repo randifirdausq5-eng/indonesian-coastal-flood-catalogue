@@ -3554,7 +3554,7 @@
       }
 
       return `
-        <div class="w-[320px] sm:w-[410px] md:w-[430px] max-w-[94vw] text-xs font-sans flex flex-col">
+        <div onclick="event.stopPropagation()" class="w-[320px] sm:w-[410px] md:w-[430px] max-w-[94vw] text-xs font-sans flex flex-col">
           <!-- Popup Header (Sticky with right padding to clear Leaflet close button) -->
           <div class="p-3 sm:px-4 sm:py-3 bg-slate-900 text-white flex items-center justify-between sticky top-0 z-20 shrink-0 border-b border-slate-800 pr-8">
             <div class="flex items-center gap-1.5 font-mono font-bold text-cyan-300">
@@ -4167,7 +4167,7 @@
         : `<span class="text-slate-400">—</span>`;
 
       return `
-        <div class="w-[320px] sm:w-[410px] md:w-[430px] max-w-[94vw] text-xs font-sans flex flex-col">
+        <div onclick="event.stopPropagation()" class="w-[320px] sm:w-[410px] md:w-[430px] max-w-[94vw] text-xs font-sans flex flex-col">
           <!-- Popup Header -->
           <div class="p-3 sm:px-4 sm:py-3 bg-slate-900 text-white flex items-center justify-between sticky top-0 z-20 shrink-0 border-b border-slate-800 pr-8">
             <div class="flex items-center gap-1.5 font-mono font-bold text-amber-300 truncate" title="${escapeHtmlStr(item.id)}">
@@ -5809,21 +5809,25 @@
 
     function updateOpenMarkerPopup(eventId) {
       const updatePopupPreservingScroll = (marker, newHtml) => {
-        const wasOpen = !!(marker.isPopupOpen && marker.isPopupOpen());
-        const popup = marker.getPopup ? marker.getPopup() : null;
-        let prevScrollTop = 0;
-        if (wasOpen && popup && popup.getElement) {
-          const el = popup.getElement();
-          const scroller = el ? el.querySelector('.overflow-y-auto') : null;
-          if (scroller) prevScrollTop = scroller.scrollTop;
-        }
-        marker.setPopupContent(newHtml);
-        if (wasOpen && popup) {
-          if (popup.update) popup.update();
-          const el = popup.getElement ? popup.getElement() : null;
-          const scroller = el ? el.querySelector('.overflow-y-auto') : null;
-          if (scroller) scroller.scrollTop = prevScrollTop;
-        }
+        // Defer DOM replacement to next tick so the clicked button is never detached
+        // while Leaflet's click handler is still walking parentNode (which caused popupclose!)
+        setTimeout(() => {
+          const wasOpen = !!(marker.isPopupOpen && marker.isPopupOpen());
+          const popup = marker.getPopup ? marker.getPopup() : null;
+          let prevScrollTop = 0;
+          if (wasOpen && popup && popup.getElement) {
+            const el = popup.getElement();
+            const scroller = el ? el.querySelector('.overflow-y-auto') : null;
+            if (scroller) prevScrollTop = scroller.scrollTop;
+          }
+          marker.setPopupContent(newHtml);
+          if (wasOpen && popup) {
+            if (popup.update) popup.update();
+            const el = popup.getElement ? popup.getElement() : null;
+            const scroller = el ? el.querySelector('.overflow-y-auto') : null;
+            if (scroller) scroller.scrollTop = prevScrollTop;
+          }
+        }, 0);
       };
 
       const marker = AppState.markersById ? AppState.markersById[eventId] : null;
